@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>サイト内でURLを開くプレビュー</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,\"ヒラギノ角ゴ\",\"Hiragino Kaku Gothic ProN\",Meiryo,sans-serif;margin:0;padding:16px;background:#f6f8fb}
+    .card{background:#fff;padding:12px;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,0.06)}
+    input[type=text]{width:100%;padding:8px;border-radius:6px;border:1px solid #ddd;font-size:14px}
+    .controls{display:flex;gap:8px;margin-top:8px}
+    button{padding:8px 12px;border-radius:6px;border:0;background:#0b69ff;color:#fff;cursor:pointer}
+    button.secondary{background:#6b7280}
+    #message{margin-top:8px;color:#b91c1c}
+    iframe{width:100%;height:70vh;border:1px solid #e5e7eb;margin-top:12px;border-radius:6px}
+    small.note{color:#374151}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>サイト内プレビュー — URLを入力して表示</h2>
+    <label for="url">URL（例：https://example.com）</label>
+    <input id="url" type="text" placeholder="https://" value="https://example.com" />
+    <div class="controls">
+      <button id="openInline">サイト内で開く (iframe)</button>
+      <button id="openNew" class="secondary">新しいタブで開く</button>
+      <button id="openProxy" class="secondary">CORSプロキシ経由で開く（任意）</button>
+    </div>
+    <div id="message"><small class="note">iframeで表示されないサイトは、X-Frame-OptionsやContent-Security-Policyで埋め込みを拒否しています。その場合は「新しいタブで開く」かサーバー側プロキシを利用してください。</small></div>
+
+    <iframe id="preview" sandbox="allow-scripts allow-forms allow-same-origin"></iframe>
+  </div>
+
+  <script>
+    const urlInput = document.getElementById('url');
+    const openInline = document.getElementById('openInline');
+    const openNew = document.getElementById('openNew');
+    const openProxy = document.getElementById('openProxy');
+    const preview = document.getElementById('preview');
+    const message = document.getElementById('message');
+
+    function normalizeUrl(raw){
+      try{
+        if(!raw) return null;
+        raw = raw.trim();
+        // If scheme missing, add https://
+        if(!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+        const u = new URL(raw);
+        return u.href;
+      }catch(e){
+        return null;
+      }
+    }
+
+    function setMessage(text, isError=false){
+      message.innerHTML = '<small class="note" style="color:' + (isError? '#b91c1c' : '#374151') + '">' + text + '</small>';
+    }
+
+    openInline.addEventListener('click', ()=>{
+      const href = normalizeUrl(urlInput.value);
+      if(!href){ setMessage('有効なURLを入力してください。', true); return; }
+      setMessage('iframeに読み込み中...');
+
+      // タイムアウトで埋め込み拒否の可能性をユーザーに知らせる
+      let handled = false;
+      const t = setTimeout(()=>{
+        if(!handled){
+          handled = true;
+          setMessage('注意：このサイトはiframe埋め込みを拒否している可能性があります。新しいタブで開くか、サーバー側プロキシを検討してください。', true);
+        }
+      }, 1500);
+
+      // srcをセットして読み込み試行
+      preview.src = href;
+
+      // loadイベントが来れば一旦成功とみなす
+      preview.onload = ()=>{
+        if(handled) return;
+        handled = true;
+        clearTimeout(t);
+        setMessage('読み込みに成功しました。注意：クロスオリジンのためDOMにアクセスは出来ません。');
+      };
+
+      // onerror はブラウザによっては呼ばれない（ブロック時など）ので timeout と組み合わせる
+      preview.onerror = ()=>{
+        if(handled) return;
+        handled = true;
+        clearTimeout(t);
+        setMessage('読み込みエラーが発生しました（ネットワークか埋め込み制限の可能性）。', true);
+      };
+    });
+
+    openNew.addEventListener('click', ()=>{
+      const href = normalizeUrl(urlInput.value);
+      if(!href){ setMessage('有効なURLを入力してください。', true); return; }
+      window.open(href, '_blank');
+      setMessage('新しいタブで開きました。');
+    });
+
+    openProxy.addEventListener('click', ()=>{
+      const href = normalizeUrl(urlInput.value);
+      if(!href){ setMessage('有効なURLを入力してください。', true); return; }
+
+      // ===== 注意 =====
+      // ブラウザだけではCORSやX-Frame-Optionsを回避できません。
+      // 安全かつ確実なのは自分のサーバー（またはサーバーレス関数）でプロキシして
+      // レスポンスヘッダから埋め込み拒否ヘッダを取り除く方法です。
+      // ここではデモとして"CORSプロキシ"の形式を示しますが、公開プロキシの利用は
+      // セキュリティ/プライバシーのリスクがあります。運用する場合は自前のプロキシを用意してください。
+
+      // 例（動作保証なし）:
+      // const proxy = 'https://your-own-proxy.example.com/fetch?url=' + encodeURIComponent(href);
+
+      setMessage('ローカル/自前サーバーのプロキシを使う例を実装してください。公開プロキシは推奨しません。', true);
+
+      // もし自前プロキシがあるなら preview.src = proxy; を使う
+    });
+
+    // Enterで開く
+    urlInput.addEventListener('keydown', (e)=>{ if(e.key === 'Enter') openInline.click(); });
+  </script>
+</body>
+</html>
